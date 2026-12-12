@@ -1,8 +1,8 @@
 import { JarvisLink, LevelMeter } from "./rtc.js";
-import { Orb } from "./orb.js";
+import { Face } from "./face.js";
 
 const $ = (id) => document.getElementById(id);
-const orb = new Orb($("orb"));
+const face = new Face($("face"));
 const audioEl = $("bot-audio");
 
 // What the UI shows, derived from connection + session + who is talking.
@@ -20,11 +20,11 @@ function render() {
   } else if (link && link.state === "connecting") {
     [state, label] = ["connecting", "Connecting"];
   }
-  orb.setState(state);
+  face.setState(state);
   $("status").textContent = label;
   $("dot").classList.toggle("on", ui.connected);
   $("hint").textContent = !ui.connected
-    ? "Tap the orb to bring Jarvis online"
+    ? "Tap to bring Jarvis online"
     : ui.awake
       ? 'Talk freely. Say "that\'s all" to end the conversation'
       : 'Say "Hey Jarvis" to begin a conversation';
@@ -69,6 +69,7 @@ let micMeter = null;
 let botMeter = null;
 
 const DEBUG = location.hash === "#debug";
+if (DEBUG) window.jarvisFace = face;
 
 function handleRtvi(msg) {
   if (DEBUG) console.log("rtvi", JSON.stringify(msg));
@@ -116,12 +117,12 @@ function handleRtvi(msg) {
   render();
 }
 
-// Feed the orb with whoever is talking.
+// Feed the face with whoever is talking.
 function meterLoop() {
   if (!link) return;
-  if (ui.botTalking && botMeter) orb.setLevel(botMeter.level());
-  else if (micMeter && link.micEnabled) orb.setLevel(micMeter.level() * (ui.awake ? 1 : 0.3));
-  else orb.setLevel(0);
+  if (ui.botTalking && botMeter) face.setLevel(botMeter.level());
+  else if (micMeter && link.micEnabled) face.setLevel(micMeter.level() * (ui.awake ? 1 : 0.3));
+  else face.setLevel(0);
   requestAnimationFrame(meterLoop);
 }
 
@@ -136,7 +137,7 @@ function resetUi() {
   $("stop").hidden = true;
   $("mute").textContent = "Mute mic";
   $("mute").classList.remove("active");
-  orb.setLevel(0);
+  face.setLevel(0);
   render();
 }
 

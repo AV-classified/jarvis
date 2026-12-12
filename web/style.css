@@ -18,7 +18,7 @@ html, body {
   user-select: none;
 }
 
-#orb {
+#face {
   position: fixed;
   inset: 0;
   width: 100vw;
