@@ -70,7 +70,7 @@ server/bot.py  (Pipecat 1.18)
 
    The first run downloads the Whisper, Kokoro and VAD models (about 1 GB), so give it a few minutes.
 
-5. Open **http://localhost:7860** in Chrome, click **Connect**, allow the microphone, and say **"Hey Jarvis"**.
+5. Open **http://localhost:7860** in Chrome, click the HUD to bring Jarvis online, allow the microphone, and say **"Hey Jarvis"**.
 
 6. Optional but recommended: click **Voice ID** and record your voice so Jarvis ignores everyone else.
 
