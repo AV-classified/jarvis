@@ -1,4 +1,4 @@
-"""Two fixes for a laptop with open speakers.
+"""Fixes for a laptop with open speakers and a noisy room.
 
 EchoGuard: Jarvis must not hear itself. Browser echo cancellation misses some
 of the speaker output, so Jarvis's own words came back as "user" speech and it
@@ -12,9 +12,18 @@ chunk of each reply is cut at the first comma (or similar) once it has a few
 words; the rest of the reply still goes by full sentences, which sound better.
 """
 
+import re
 import time
 
-from pipecat.frames.frames import BotStartedSpeakingFrame, BotStoppedSpeakingFrame, Frame
+from loguru import logger
+
+from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
+    Frame,
+    TranscriptionFrame,
+)
+from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
 from pipecat.turns.user_mute.base_user_mute_strategy import BaseUserMuteStrategy
 from pipecat.utils.text.base_text_aggregator import Aggregation, TextType
 from pipecat.utils.text.simple_text_aggregator import SimpleTextAggregator
@@ -86,3 +95,37 @@ def use_quick_start(tts):
         aggregation_type=old._aggregation_type, language=old.language
     )
     return tts
+
+
+# ---------------------------------------------------------------- noise
+
+
+# Phrases Whisper tends to invent from noise, music or a distant video.
+HALLUCINATIONS = re.compile(
+    r"^(thank you( very much)?( for watching)?|thanks( for watching)?|you|bye( bye)?|okay|"
+    r"(please )?(like and )?subscribe.*|i('ll| will) see you (in the )?next (video|time).*|"
+    r"see you next time|music|applause|\W*)$",
+    re.IGNORECASE,
+)
+
+
+class TranscriptFilter(FrameProcessor):
+    """Drops transcripts that are almost certainly not the user talking to Jarvis.
+
+    Removes Whisper's stock noise phrases and lone one-word fragments, unless
+    they contain the wake word or a goodbye (so "Jarvis?" and "bye Jarvis" work).
+    """
+
+    def __init__(self, keep: re.Pattern, **kwargs):
+        super().__init__(**kwargs)
+        self._keep = keep
+
+    async def process_frame(self, frame: Frame, direction: FrameDirection):
+        await super().process_frame(frame, direction)
+        if isinstance(frame, TranscriptionFrame):
+            text = frame.text.strip().strip(".!?, ").strip()
+            words = len(text.split())
+            if not self._keep.search(text) and (HALLUCINATIONS.match(text) or words < 2):
+                logger.debug(f"Ignored likely noise: [{frame.text.strip()}]")
+                return
+        await self.push_frame(frame, direction)

@@ -8,6 +8,7 @@ session gate -> chat model -> Kokoro voice -> browser speaker. Turn ends are
 detected by Pipecat's Smart Turn model; you can interrupt Jarvis at any time.
 """
 
+import re
 from pathlib import Path
 
 from fastapi.responses import RedirectResponse
@@ -15,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
 from pipecat.audio.vad.silero import SileroVADAnalyzer
+from pipecat.audio.vad.vad_analyzer import VADParams
 from pipecat.frames.frames import TTSSpeakFrame
 from pipecat.pipeline.pipeline import Pipeline
 from pipecat.pipeline.worker import PipelineWorker, ProcessorUnusablePolicy
@@ -34,8 +36,8 @@ from pipecat.workers.runner import WorkerRunner
 
 from config import config
 from persona import GREETING, system_prompt
-from voice_tuning import EchoGuard, use_quick_start
-from wake import JarvisSession
+from voice_tuning import EchoGuard, TranscriptFilter, use_quick_start
+from wake import GOODBYE_PATTERN, JarvisSession
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
@@ -52,6 +54,7 @@ def make_stt():
             settings=WhisperSTTServiceMLX.Settings(
                 model=MLXModel.LARGE_V3_TURBO_Q4.value,
                 language=Language.EN,
+                no_speech_prob=0.4,  # stricter than 0.6: drop segments that are likely not speech
             )
         )
 
@@ -104,13 +107,25 @@ def make_tts():
 
 async def run_bot(transport: SmallWebRTCTransport, runner_args: RunnerArguments):
     session = JarvisSession(phrases=config.wake_phrases, timeout=config.session_timeout_secs)
+    # Short replies that are worth keeping even though they look like noise.
+    keep = re.compile(
+        "|".join([*map(re.escape, config.wake_phrases), GOODBYE_PATTERN.pattern,
+                  r"^(yes|no|yeah|yep|nope|sure|stop|please)\b"]),
+        re.IGNORECASE,
+    )
 
     context = LLMContext()
     user_aggregator, assistant_aggregator = LLMContextAggregatorPair(
         context,
         user_params=LLMUserAggregatorParams(
             user_turn_strategies=UserTurnStrategies(start=[session]),
-            vad_analyzer=SileroVADAnalyzer(),
+            vad_analyzer=SileroVADAnalyzer(
+                params=VADParams(
+                    confidence=config.vad_confidence,
+                    min_volume=config.vad_min_volume,
+                    start_secs=config.vad_start_secs,
+                )
+            ),
             user_mute_strategies=[EchoGuard()],
         ),
     )
@@ -119,6 +134,7 @@ async def run_bot(transport: SmallWebRTCTransport, runner_args: RunnerArguments)
         [
             transport.input(),
             make_stt(),
+            TranscriptFilter(keep=keep),
             user_aggregator,
             make_llm(),
             make_tts(),

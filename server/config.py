@@ -30,6 +30,12 @@ class Config:
     )
     session_timeout_secs: float = float(os.getenv("SESSION_TIMEOUT_SECS", "45"))
 
+    # Voice detection. Raise these if background voices or a TV still get through,
+    # lower them if Jarvis misses you when you speak softly.
+    vad_confidence: float = float(os.getenv("VAD_CONFIDENCE", "0.8"))
+    vad_min_volume: float = float(os.getenv("VAD_MIN_VOLUME", "0.7"))
+    vad_start_secs: float = float(os.getenv("VAD_START_SECS", "0.3"))
+
     user_name: str = os.getenv("USER_NAME", "")
 
 
