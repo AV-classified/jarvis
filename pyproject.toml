@@ -1,0 +1,14 @@
+[project]
+name = "jarvis"
+version = "0.1.0"
+description = "Personal voice-driven Jarvis assistant"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "pipecat-ai[webrtc,silero,openai,anthropic,runner,kokoro,whisper]==1.18.0",
+    "pipecat-ai[mlx-whisper]==1.18.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "python-dotenv",
+    "loguru",
+]
+
+[tool.uv]
+package = false
