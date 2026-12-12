@@ -24,6 +24,8 @@ DATA_DIR = Path.home() / ".jarvis"
 VOICEPRINT = DATA_DIR / "voiceprint.json"
 
 MIN_ENROLL_SECS = 8.0
+STICKY_SECS = 6.0   # after a match, keep listening to you this long...
+STICKY_FLOOR = 0.2  # ...as long as segments clear this lower bar
 
 
 # ------------------------------------------------------------- features
@@ -73,7 +75,7 @@ def fbank(samples: np.ndarray) -> np.ndarray:
 
 
 class VoiceId:
-    def __init__(self, threshold: float = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.5"))):
+    def __init__(self, threshold: float = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.4"))):
         self.threshold = threshold
         self._session = None
         self._print = None
@@ -187,11 +189,18 @@ def voice_matched(stt_cls):
             if secs >= 0.4:
                 score = await asyncio.to_thread(voice_id.score, samples)
                 if score is not None:
-                    need = voice_id.threshold_for(secs)
+                    # A long question arrives as several short segments, and a
+                    # 2 s piece of your voice can score low on its own. Once one
+                    # segment clearly matched, the rest of what you're saying
+                    # only has to clear a lower bar.
+                    now = time.monotonic()
+                    following = now - getattr(self, "_last_match", 0.0) < STICKY_SECS
+                    need = STICKY_FLOOR if following else voice_id.threshold_for(secs)
                     if score < need:
                         logger.debug(f"Voice match {score:.2f} < {need:.2f} ({secs:.1f}s): not you, ignored")
                         return
-                    logger.debug(f"Voice match {score:.2f} ({secs:.1f}s)")
+                    self._last_match = now
+                    logger.debug(f"Voice match {score:.2f} >= {need:.2f} ({secs:.1f}s)")
             async for frame in super().run_stt(audio):
                 yield frame
 

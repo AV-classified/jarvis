@@ -126,6 +126,7 @@ async def run_bot(transport: SmallWebRTCTransport, runner_args: RunnerArguments)
                     confidence=config.vad_confidence,
                     min_volume=config.vad_min_volume,
                     start_secs=config.vad_start_secs,
+                    stop_secs=0.35,  # don't split a question at every short pause
                 )
             ),
             user_mute_strategies=[EchoGuard()],
