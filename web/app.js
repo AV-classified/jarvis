@@ -1,18 +1,20 @@
 import { JarvisLink, LevelMeter } from "./rtc.js";
-import { Face } from "./face.js";
+import { Hud } from "./hud.js";
 
 const $ = (id) => document.getElementById(id);
-const face = new Face($("face"));
+const hud = new Hud($("hud"));
 const audioEl = $("bot-audio");
 
 // What the UI shows, derived from connection + session + who is talking.
-const ui = { connected: false, awake: false, userTalking: false, botTalking: false, thinking: false };
+// botAudible comes from the audio actually playing, so visuals track the voice
+// itself rather than server events, which arrive ahead of the sound.
+const ui = { connected: false, awake: false, userTalking: false, botTalking: false, botAudible: false, thinking: false };
 
 function render() {
   let state = "offline";
   let label = "Offline";
   if (ui.connected) {
-    if (ui.botTalking) [state, label] = ["speaking", "Speaking"];
+    if (ui.botAudible) [state, label] = ["speaking", "Speaking"];
     else if (ui.thinking) [state, label] = ["thinking", "Thinking"];
     else if (ui.userTalking && ui.awake) [state, label] = ["user", "Listening"];
     else if (ui.awake) [state, label] = ["listening", "Listening"];
@@ -20,7 +22,7 @@ function render() {
   } else if (link && link.state === "connecting") {
     [state, label] = ["connecting", "Connecting"];
   }
-  face.setState(state);
+  hud.setState(state);
   $("status").textContent = label;
   $("dot").classList.toggle("on", ui.connected);
   $("hint").textContent = !ui.connected
@@ -69,7 +71,7 @@ let micMeter = null;
 let botMeter = null;
 
 const DEBUG = location.hash === "#debug";
-if (DEBUG) window.jarvisFace = face;
+if (DEBUG) Object.assign(window, { jarvisHud: hud, jarvisUi: ui });
 
 function handleRtvi(msg) {
   if (DEBUG) console.log("rtvi", JSON.stringify(msg));
@@ -91,8 +93,7 @@ function handleRtvi(msg) {
       if (ui.awake) ui.thinking = true;
       break;
     case "bot-started-speaking":
-      ui.botTalking = true;
-      ui.thinking = false;
+      ui.botTalking = true; // thinking ends when the sound actually starts
       break;
     case "bot-stopped-speaking":
       ui.botTalking = false;
@@ -117,17 +118,35 @@ function handleRtvi(msg) {
   render();
 }
 
-// Feed the face with whoever is talking.
+// Feed the HUD with whoever is talking, straight from the audio.
+let lastBotSound = 0;
 function meterLoop() {
   if (!link) return;
-  if (ui.botTalking && botMeter) face.setLevel(botMeter.level());
-  else if (micMeter && link.micEnabled) face.setLevel(micMeter.level() * (ui.awake ? 1 : 0.3));
-  else face.setLevel(0);
+  const now = performance.now();
+  const botLevel = botMeter ? botMeter.level() : 0;
+  if (botLevel > 0.03) lastBotSound = now;
+  const audible = now - lastBotSound < 350; // bridge the gaps between words
+  if (audible !== ui.botAudible) {
+    ui.botAudible = audible;
+    if (audible) ui.thinking = false;
+    render();
+  }
+  if (audible) {
+    hud.setLevel(botLevel);
+    hud.setBands(botMeter.bands(Hud.bandCount));
+  } else if (micMeter && link.micEnabled) {
+    const gain = ui.awake ? 1 : 0.3;
+    hud.setLevel(micMeter.level() * gain);
+    hud.setBands(micMeter.bands(Hud.bandCount).map((v) => v * gain));
+  } else {
+    hud.setLevel(0);
+    hud.setBands(null);
+  }
   requestAnimationFrame(meterLoop);
 }
 
 function resetUi() {
-  Object.assign(ui, { connected: false, awake: false, userTalking: false, botTalking: false, thinking: false });
+  Object.assign(ui, { connected: false, awake: false, userTalking: false, botTalking: false, botAudible: false, thinking: false });
   micMeter?.stop();
   botMeter?.stop();
   micMeter = botMeter = null;
@@ -137,7 +156,8 @@ function resetUi() {
   $("stop").hidden = true;
   $("mute").textContent = "Mute mic";
   $("mute").classList.remove("active");
-  face.setLevel(0);
+  hud.setLevel(0);
+  hud.setBands(null);
   render();
 }
 

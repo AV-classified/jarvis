@@ -120,7 +120,22 @@ export class LevelMeter {
     this.analyser.fftSize = 512;
     this.source = audioCtx.createMediaStreamSource(stream);
     this.source.connect(this.analyser);
+    this.analyser.smoothingTimeConstant = 0.55;
     this.buf = new Float32Array(this.analyser.fftSize);
+    this.freq = new Uint8Array(this.analyser.frequencyBinCount);
+  }
+
+  // Loudness in n bands across the speech range (about 90 Hz to 4.5 kHz), 0..1.
+  bands(n) {
+    this.analyser.getByteFrequencyData(this.freq);
+    const lo = 1, hi = 48, out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const a = Math.floor(lo + ((hi - lo) * i) / n), b = Math.max(a + 1, Math.floor(lo + ((hi - lo) * (i + 1)) / n));
+      let m = 0;
+      for (let k = a; k < b; k++) m = Math.max(m, this.freq[k]);
+      out[i] = Math.max(0, (m - 60) / 170);
+    }
+    return out;
   }
 
   level() {
