@@ -33,7 +33,7 @@ Everything runs on your Mac by default. Nothing leaves the machine unless you sw
 1. Install the tools (once):
 
    ```bash
-   brew install uv ollama espeak-ng
+   brew install uv ollama
    ollama pull gemma3:4b
    ```
 
@@ -62,6 +62,39 @@ Everything runs on your Mac by default. Nothing leaves the machine unless you sw
 5. Open **http://localhost:7860** in Chrome, tap the orb, allow the microphone, and say **"Hey Jarvis"**.
 
 **Tip:** use headphones for the first tests so Jarvis does not hear its own voice through the speakers. Browser echo cancellation usually copes, but headphones remove the guesswork.
+
+### Setup without admin rights (no Homebrew, no sudo)
+
+If your Mac account is not an administrator, everything installs into your home folder instead.
+
+```bash
+# uv (Python manager)
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source "$HOME/.local/bin/env"
+
+# Ollama (runs the local chat model)
+mkdir -p ~/.local/ollama
+curl -L https://github.com/ollama/ollama/releases/latest/download/ollama-darwin.tgz | tar xz -C ~/.local/ollama
+echo 'export PATH="$HOME/.local/ollama:$PATH"' >> ~/.zshrc
+export PATH="$HOME/.local/ollama:$PATH"
+
+# GitHub CLI (to download this private repo)
+curl -L https://github.com/cli/cli/releases/download/v2.107.0/gh_2.107.0_macOS_arm64.zip -o /tmp/gh.zip
+unzip -o -q /tmp/gh.zip -d /tmp
+cp /tmp/gh_2.107.0_macOS_arm64/bin/gh ~/.local/bin/
+```
+
+Then run `ollama serve` in its own Terminal tab, and in another tab:
+
+```bash
+ollama pull gemma3:4b
+gh auth login
+mkdir -p ~/jarvis
+gh api repos/AV-classified/jarvis/tarball/main | tar xz -C ~/jarvis --strip-components=1
+cd ~/jarvis
+cp .env.example .env
+uv run server/bot.py
+```
 
 ### Faster startup after the first run
 
