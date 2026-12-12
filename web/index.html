@@ -28,9 +28,34 @@
 
   <footer class="bottom">
     <span id="hint">Say "Hey Jarvis" to begin a conversation</span>
+    <button id="voice-chip" class="chip">Voice ID</button>
     <button id="mute" class="chip" hidden>Mute mic</button>
     <button id="stop" class="chip" hidden>Disconnect</button>
   </footer>
+
+  <div id="voice-panel" class="panel" hidden>
+    <div class="panel-card" role="dialog" aria-labelledby="voice-title">
+      <div class="panel-head">
+        <h2 id="voice-title">Voice ID</h2>
+        <button id="voice-close" class="chip" aria-label="Close">Close</button>
+      </div>
+      <p id="voice-status" class="panel-status">Checking…</p>
+      <p class="panel-hint">Press record, then read this aloud at your normal volume, from where you usually sit. Keep going until the timer ends.</p>
+      <blockquote class="panel-script">
+        Good morning, Jarvis. Today I want to plan my week, check the weather,
+        and catch up on the news. Remind me to call home in the evening and to
+        finish the report before Friday. I like clear answers, a bit of humour,
+        and short summaries. If I ask a question while you are speaking, stop
+        and listen. Thanks for keeping me organised.
+      </blockquote>
+      <div class="panel-meter"><span id="voice-meter"></span></div>
+      <div class="panel-actions">
+        <button id="voice-record" class="chip primary">Record my voice</button>
+        <button id="voice-forget" class="chip" hidden>Forget my voice</button>
+      </div>
+      <p id="voice-result" class="panel-status"></p>
+    </div>
+  </div>
 
   <audio id="bot-audio" autoplay playsinline></audio>
   <script type="module" src="app.js"></script>

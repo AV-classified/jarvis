@@ -129,6 +129,52 @@ html, body {
 .chip:hover { background: rgba(57, 198, 255, 0.16); }
 .chip.active { border-color: #ff6b6b; color: #ffb3b3; }
 
+.chip.on { border-color: rgba(57, 198, 255, 0.8); box-shadow: 0 0 10px rgba(57, 198, 255, 0.35); }
+.chip.primary { background: rgba(57, 198, 255, 0.2); border-color: rgba(57, 198, 255, 0.7); }
+.chip:disabled { opacity: 0.6; cursor: default; }
+
+.panel {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgba(3, 6, 12, 0.72);
+  backdrop-filter: blur(6px);
+}
+.panel[hidden] { display: none; }
+.panel-card {
+  width: min(520px, 92vw);
+  padding: 22px 24px;
+  border: 1px solid rgba(57, 198, 255, 0.35);
+  border-radius: 14px;
+  background: rgba(8, 16, 30, 0.92);
+  box-shadow: 0 0 40px rgba(57, 198, 255, 0.12);
+  -webkit-user-select: text;
+  user-select: text;
+}
+.panel-head { display: flex; align-items: center; justify-content: space-between; }
+.panel-head h2 {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0.3em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.panel-status { color: var(--ink); font-size: 14px; min-height: 1.2em; }
+.panel-hint { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.panel-script {
+  margin: 12px 0;
+  padding: 12px 14px;
+  border-left: 2px solid var(--accent);
+  background: rgba(57, 198, 255, 0.06);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.panel-meter { height: 4px; border-radius: 2px; background: rgba(57, 198, 255, 0.12); overflow: hidden; }
+.panel-meter span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.08s; }
+.panel-actions { display: flex; gap: 10px; margin-top: 14px; }
+
 @media (max-width: 600px) {
   .captions { bottom: 96px; }
   .line.bot { font-size: 16px; }

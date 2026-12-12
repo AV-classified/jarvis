@@ -1,5 +1,6 @@
 import { JarvisLink, LevelMeter } from "./rtc.js";
 import { Hud } from "./hud.js";
+import { setupVoicePanel } from "./voice.js";
 
 const $ = (id) => document.getElementById(id);
 const hud = new Hud($("hud"));
@@ -202,3 +203,15 @@ $("mute").addEventListener("click", () => {
 });
 
 render();
+
+// While recording a voiceprint, mute the live mic so Jarvis doesn't answer the reading.
+let micWasOn = false;
+setupVoicePanel({
+  beforeRecord: () => {
+    micWasOn = !!link?.micEnabled;
+    if (micWasOn) link.setMicEnabled(false);
+  },
+  afterRecord: () => {
+    if (micWasOn && link) link.setMicEnabled(true);
+  },
+});

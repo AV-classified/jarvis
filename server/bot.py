@@ -11,7 +11,8 @@ detected by Pipecat's Smart Turn model; you can interrupt Jarvis at any time.
 import re
 from pathlib import Path
 
-from fastapi.responses import RedirectResponse
+from fastapi import Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 
@@ -37,6 +38,7 @@ from pipecat.workers.runner import WorkerRunner
 from config import config
 from persona import GREETING, system_prompt
 from voice_tuning import EchoGuard, TranscriptFilter, use_quick_start
+from voiceid import voice_id, voice_matched
 from wake import GOODBYE_PATTERN, JarvisSession
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -50,7 +52,7 @@ def make_stt():
         from pipecat.services.whisper.stt import MLXModel, WhisperSTTServiceMLX
 
         # Quantized turbo model: fast and light enough for a 16 GB M1 Pro.
-        return WhisperSTTServiceMLX(
+        return voice_matched(WhisperSTTServiceMLX)(
             settings=WhisperSTTServiceMLX.Settings(
                 model=MLXModel.LARGE_V3_TURBO_Q4.value,
                 language=Language.EN,
@@ -60,7 +62,7 @@ def make_stt():
 
     from pipecat.services.whisper.stt import Model, WhisperSTTService
 
-    return WhisperSTTService(
+    return voice_matched(WhisperSTTService)(
         settings=WhisperSTTService.Settings(model=Model.DISTIL_MEDIUM_EN.value, language=Language.EN)
     )
 
@@ -203,6 +205,40 @@ app.mount("/jarvis", StaticFiles(directory=WEB_DIR, html=True), name="jarvis-ui"
 @app.get("/", include_in_schema=False)
 async def root():
     return RedirectResponse(url="/jarvis/")
+
+
+# ---------------------------------------------------------------- voice matching
+
+
+@app.get("/api/voice")
+async def voice_status():
+    return voice_id.status()
+
+
+@app.post("/api/voice/enroll")
+async def voice_enroll(request: Request):
+    """Body: a 16 kHz mono 16-bit WAV of the user reading aloud."""
+    import asyncio
+    import io
+    import wave
+
+    import numpy as np
+
+    try:
+        with wave.open(io.BytesIO(await request.body())) as w:
+            if w.getframerate() != 16000 or w.getnchannels() != 1 or w.getsampwidth() != 2:
+                raise ValueError("expected 16 kHz mono 16-bit WAV")
+            pcm = w.readframes(w.getnframes())
+        samples = np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+        return await asyncio.to_thread(voice_id.enroll, samples)
+    except (ValueError, wave.Error, EOFError) as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
+
+@app.delete("/api/voice")
+async def voice_forget():
+    voice_id.forget()
+    return {"enrolled": False}
 
 
 if __name__ == "__main__":
