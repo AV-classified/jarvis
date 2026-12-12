@@ -27,7 +27,9 @@ function render() {
   hud.setState(state);
   $("status").textContent = label;
   $("dot").classList.toggle("on", ui.connected);
-  $("hint").textContent = !ui.connected
+  $("hint").textContent = ui.flash && ui.connected
+    ? ui.flash
+    : !ui.connected
     ? "Tap to bring Jarvis online"
     : ui.awake
       ? 'Talk freely. Say "that\'s all" to end the conversation'
@@ -65,6 +67,15 @@ function showBot(text, append) {
   el.textContent = append && el.textContent ? `${el.textContent} ${text}` : text;
   clearTimeout(clearBotTimer);
   clearBotTimer = setTimeout(() => (el.textContent = ""), 10000);
+}
+
+// A short-lived message in the footer, then back to the usual hint.
+let hintTimer;
+function flashHint(text) {
+  clearTimeout(hintTimer);
+  ui.flash = text;
+  render();
+  hintTimer = setTimeout(() => { ui.flash = ""; render(); }, 3500);
 }
 
 // Web research: "Searching" while it runs, then the sources it used.
@@ -108,6 +119,7 @@ function handleRtvi(msg) {
   switch (msg.type) {
     case "server-message":
       if (d.type === "jarvis.research") showResearch(d);
+      if (d.type === "jarvis.voice" && d.ignored) flashHint("Heard a voice that didn't sound like you, so I ignored it");
       if (d.type === "jarvis.session") {
         if (d.awake !== ui.awake) chime(d.awake);
         ui.awake = d.awake;

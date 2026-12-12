@@ -137,7 +137,7 @@ async def weather(session, place: str) -> tuple[str, list[dict]]:
     c, d = w["current"], w["daily"]
     name = ", ".join(x for x in [g.get("name"), g.get("admin1"), g.get("country")] if x)
     text = (
-        f"Weather for {name} right now: {WEATHER_CODES.get(c['weather_code'], 'unknown conditions')}, "
+        f"Source: Open-Meteo. Weather for {name} right now: {WEATHER_CODES.get(c['weather_code'], 'unknown conditions')}, "
         f"{c['temperature_2m']}°C (feels like {c['apparent_temperature']}°C), humidity "
         f"{c['relative_humidity_2m']}%, wind {c['wind_speed_10m']} km/h. Today: "
         f"{d['temperature_2m_min'][0]} to {d['temperature_2m_max'][0]}°C, "

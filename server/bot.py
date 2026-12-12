@@ -43,6 +43,7 @@ from voiceid import voice_id, voice_matched
 from wake import GOODBYE_PATTERN, JarvisSession
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+WAKE = re.compile(r"\b(" + "|".join(map(re.escape, config.wake_phrases)) + r")\b", re.IGNORECASE)
 
 
 # ---------------------------------------------------------------- services
@@ -53,7 +54,7 @@ def make_stt():
         from pipecat.services.whisper.stt import MLXModel, WhisperSTTServiceMLX
 
         # Quantized turbo model: fast and light enough for a 16 GB M1 Pro.
-        return voice_matched(WhisperSTTServiceMLX)(
+        return voice_matched(WhisperSTTServiceMLX, WAKE)(
             settings=WhisperSTTServiceMLX.Settings(
                 model=MLXModel.LARGE_V3_TURBO_Q4.value,
                 language=Language.EN,
@@ -63,7 +64,7 @@ def make_stt():
 
     from pipecat.services.whisper.stt import Model, WhisperSTTService
 
-    return voice_matched(WhisperSTTService)(
+    return voice_matched(WhisperSTTService, WAKE)(
         settings=WhisperSTTService.Settings(model=Model.DISTIL_MEDIUM_EN.value, language=Language.EN)
     )
 

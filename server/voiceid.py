@@ -17,6 +17,8 @@ from pathlib import Path
 import numpy as np
 from loguru import logger
 
+from pipecat.processors.frameworks.rtvi.frames import RTVIServerMessageFrame
+
 SAMPLE_RATE = 16000
 MODEL_REPO = "Wespeaker/wespeaker-voxceleb-resnet34-LM"
 MODEL_FILE = "voxceleb_resnet34_LM.onnx"
@@ -26,6 +28,9 @@ VOICEPRINT = DATA_DIR / "voiceprint.json"
 MIN_ENROLL_SECS = 8.0
 STICKY_SECS = 6.0   # after a match, keep listening to you this long...
 STICKY_FLOOR = 0.2  # ...as long as segments clear this lower bar
+RESCUE_FLOOR = 0.2  # below the bar but above this: accept if it says the wake word
+LEARN_MARGIN = 0.1  # learn from segments this far above the bar (or wake-word rescues)
+MIN_LIVE, MAX_LIVE = 3, 30
 
 
 # ------------------------------------------------------------- features
@@ -75,10 +80,12 @@ def fbank(samples: np.ndarray) -> np.ndarray:
 
 
 class VoiceId:
-    def __init__(self, threshold: float = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.4"))):
+    def __init__(self, threshold: float = float(os.getenv("VOICE_MATCH_THRESHOLD", "0.35"))):
         self.threshold = threshold
         self._session = None
         self._print = None
+        self._live = None  # mean of recent accepted live segments (see learn)
+        self._data = None
         self._print_mtime = None
 
     def _model(self):
@@ -99,18 +106,26 @@ class VoiceId:
 
     # -- voiceprint on disk
 
-    def voiceprint(self) -> np.ndarray | None:
-        """The enrolled voiceprint, reloaded if the file changed."""
+    def _load(self) -> dict | None:
         try:
             mtime = VOICEPRINT.stat().st_mtime
         except FileNotFoundError:
-            self._print = self._print_mtime = None
+            self._data = self._print_mtime = None
             return None
         if mtime != self._print_mtime:
-            data = json.loads(VOICEPRINT.read_text())
-            self._print = np.asarray(data["embedding"], dtype=np.float32)
+            self._data = json.loads(VOICEPRINT.read_text())
             self._print_mtime = mtime
-        return self._print
+            live = self._data.get("live", [])
+            self._live = None
+            if len(live) >= MIN_LIVE:
+                m = np.mean(np.asarray(live, dtype=np.float32), axis=0)
+                self._live = m / (np.linalg.norm(m) + 1e-9)
+            self._print = np.asarray(self._data["embedding"], dtype=np.float32)
+        return self._data
+
+    def voiceprint(self) -> np.ndarray | None:
+        """The enrolled voiceprint, reloaded if the file changed."""
+        return self._print if self._load() else None
 
     def status(self) -> dict:
         if not VOICEPRINT.exists():
@@ -144,16 +159,35 @@ class VoiceId:
     def forget(self):
         VOICEPRINT.unlink(missing_ok=True)
 
-    def score(self, samples: np.ndarray) -> float | None:
-        """Similarity of this audio to the voiceprint, or None if not enrolled."""
-        vp = self.voiceprint()
-        if vp is None:
+    def score(self, samples: np.ndarray) -> tuple[float, np.ndarray] | None:
+        """Similarity of this audio to your voice, and its embedding; None if not enrolled.
+
+        Compares against the enrolled voiceprint and, once there are a few, the
+        average of recent live segments that were accepted as you. The live one
+        matters: enrollment audio skips the WebRTC codec and server resampling
+        that live audio goes through, so live speech scored lower than it should.
+        """
+        if self._load() is None:
             return None
-        return float(self.embed(samples) @ vp)
+        emb = self.embed(samples)
+        score = float(emb @ self._print)
+        if self._live is not None:
+            score = max(score, float(emb @ self._live))
+        return score, emb
+
+    def learn(self, emb: np.ndarray):
+        """Remember an accepted live segment of your voice (keeps the last MAX_LIVE)."""
+        data = self._load()
+        if data is None:
+            return
+        live = data.get("live", [])[-(MAX_LIVE - 1):] + [np.round(emb, 5).tolist()]
+        data["live"] = live
+        VOICEPRINT.write_text(json.dumps(data))
+        logger.debug(f"Voice ID learned a live sample ({len(live)} stored)")
 
     def threshold_for(self, secs: float) -> float:
         # Short clips give noisier embeddings, so be a little more forgiving.
-        return self.threshold - (0.2 if secs < 1.2 else 0.0)
+        return self.threshold - (0.15 if secs < 1.2 else 0.0)
 
 
 def _voiced(samples: np.ndarray) -> np.ndarray:
@@ -172,10 +206,21 @@ def _voiced(samples: np.ndarray) -> np.ndarray:
 voice_id = VoiceId()
 
 
-def voice_matched(stt_cls):
-    """Wrap a segmented STT service so speech that isn't the enrolled voice is dropped."""
+def voice_matched(stt_cls, wake: "re.Pattern"):
+    """Wrap a segmented STT service so speech that isn't the enrolled voice is dropped.
+
+    A segment passes if it clears the bar (a lower one for a few seconds after
+    you were recognised). A borderline segment is still transcribed, and passes
+    if it contains the wake word: a TV rarely says "Jarvis". Clear passes and
+    rescues are learned, so matching adapts to your live microphone.
+    """
 
     class VoiceMatched(stt_cls):
+        async def _tell_ui(self, score: float):
+            await self.push_frame(
+                RTVIServerMessageFrame(data={"type": "jarvis.voice", "ignored": True, "score": round(score, 2)})
+            )
+
         async def run_stt(self, audio: bytes):
             import asyncio
 
@@ -186,23 +231,45 @@ def voice_matched(stt_cls):
 
                 samples = resample_poly(samples, SAMPLE_RATE, rate).astype(np.float32)
             secs = len(samples) / SAMPLE_RATE
-            if secs >= 0.4:
-                score = await asyncio.to_thread(voice_id.score, samples)
-                if score is not None:
-                    # A long question arrives as several short segments, and a
-                    # 2 s piece of your voice can score low on its own. Once one
-                    # segment clearly matched, the rest of what you're saying
-                    # only has to clear a lower bar.
-                    now = time.monotonic()
-                    following = now - getattr(self, "_last_match", 0.0) < STICKY_SECS
-                    need = STICKY_FLOOR if following else voice_id.threshold_for(secs)
-                    if score < need:
-                        logger.debug(f"Voice match {score:.2f} < {need:.2f} ({secs:.1f}s): not you, ignored")
-                        return
-                    self._last_match = now
-                    logger.debug(f"Voice match {score:.2f} >= {need:.2f} ({secs:.1f}s)")
-            async for frame in super().run_stt(audio):
-                yield frame
+            result = await asyncio.to_thread(voice_id.score, samples) if secs >= 0.4 else None
+            if result is None:
+                async for frame in super().run_stt(audio):
+                    yield frame
+                return
+
+            score, emb = result
+            now = time.monotonic()
+            following = now - getattr(self, "_last_match", 0.0) < STICKY_SECS
+            need = STICKY_FLOOR if following else voice_id.threshold_for(secs)
+            if score >= need:
+                self._last_match = now
+                logger.debug(f"Voice match {score:.2f} >= {need:.2f} ({secs:.1f}s)")
+                if score >= voice_id.threshold + LEARN_MARGIN and secs >= 1.5:
+                    await asyncio.to_thread(voice_id.learn, emb)
+                async for frame in super().run_stt(audio):
+                    yield frame
+                return
+
+            if score < RESCUE_FLOOR:
+                logger.debug(f"Voice match {score:.2f} < {need:.2f} ({secs:.1f}s): not you, ignored")
+                if secs >= 1.5:
+                    await self._tell_ui(score)
+                return
+
+            # Borderline: transcribe, keep it only if it calls Jarvis.
+            frames = [f async for f in super().run_stt(audio)]
+            said = " ".join(getattr(f, "text", "") for f in frames)
+            if wake.search(said):
+                self._last_match = now
+                logger.debug(f"Voice match {score:.2f} borderline, rescued by wake word: [{said.strip()}]")
+                if secs >= 1.5:
+                    await asyncio.to_thread(voice_id.learn, emb)
+                for f in frames:
+                    yield f
+            else:
+                logger.debug(f"Voice match {score:.2f} < {need:.2f} ({secs:.1f}s), no wake word: ignored [{said.strip()}]")
+                if secs >= 1.5:
+                    await self._tell_ui(score)
 
     VoiceMatched.__name__ = f"VoiceMatched{stt_cls.__name__}"
     return VoiceMatched
