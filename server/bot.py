@@ -34,6 +34,7 @@ from pipecat.workers.runner import WorkerRunner
 
 from config import config
 from persona import GREETING, system_prompt
+from voice_tuning import EchoGuard, use_quick_start
 from wake import JarvisSession
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
@@ -88,13 +89,14 @@ def make_llm():
 def make_tts():
     from pipecat.services.kokoro.tts import KokoroTTSService
 
-    return KokoroTTSService(
+    tts = KokoroTTSService(
         settings=KokoroTTSService.Settings(
             voice=config.tts_voice,
             language=Language.EN_GB if config.tts_voice.startswith("b") else Language.EN_US,
             speed=config.tts_speed,
         )
     )
+    return use_quick_start(tts)
 
 
 # ---------------------------------------------------------------- bot
@@ -109,6 +111,7 @@ async def run_bot(transport: SmallWebRTCTransport, runner_args: RunnerArguments)
         user_params=LLMUserAggregatorParams(
             user_turn_strategies=UserTurnStrategies(start=[session]),
             vad_analyzer=SileroVADAnalyzer(),
+            user_mute_strategies=[EchoGuard()],
         ),
     )
 
