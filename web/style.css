@@ -175,7 +175,36 @@ html, body {
 .panel-meter span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.08s; }
 .panel-actions { display: flex; gap: 10px; margin-top: 14px; }
 
+.sources {
+  position: fixed;
+  top: 64px;
+  right: 24px;
+  width: min(340px, 40vw);
+  z-index: 3;
+  padding: 12px 14px;
+  border: 1px solid rgba(57, 198, 255, 0.3);
+  border-radius: 10px;
+  background: rgba(8, 16, 30, 0.82);
+  font-size: 13px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.sources[hidden] { display: none; }
+.sources-head {
+  color: var(--accent);
+  font-size: 11px;
+  letter-spacing: 0.25em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+.sources ol { margin: 0; padding-left: 18px; }
+.sources li { margin: 6px 0; line-height: 1.35; }
+.sources a { color: var(--ink); text-decoration: none; }
+.sources a:hover { color: var(--accent); text-decoration: underline; }
+.sources .host { display: block; color: var(--muted); font-size: 11px; }
+
 @media (max-width: 600px) {
+  .sources { left: 12px; right: 12px; width: auto; top: 56px; }
   .captions { bottom: 96px; }
   .line.bot { font-size: 16px; }
 }

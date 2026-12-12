@@ -9,13 +9,14 @@ const audioEl = $("bot-audio");
 // What the UI shows, derived from connection + session + who is talking.
 // botAudible comes from the audio actually playing, so visuals track the voice
 // itself rather than server events, which arrive ahead of the sound.
-const ui = { connected: false, awake: false, userTalking: false, botTalking: false, botAudible: false, thinking: false };
+const ui = { connected: false, awake: false, userTalking: false, botTalking: false, botAudible: false, searching: false, thinking: false };
 
 function render() {
   let state = "offline";
   let label = "Offline";
   if (ui.connected) {
     if (ui.botAudible) [state, label] = ["speaking", "Speaking"];
+    else if (ui.searching) [state, label] = ["thinking", "Searching the web"];
     else if (ui.thinking) [state, label] = ["thinking", "Thinking"];
     else if (ui.userTalking && ui.awake) [state, label] = ["user", "Listening"];
     else if (ui.awake) [state, label] = ["listening", "Listening"];
@@ -66,6 +67,33 @@ function showBot(text, append) {
   clearBotTimer = setTimeout(() => (el.textContent = ""), 10000);
 }
 
+// Web research: "Searching" while it runs, then the sources it used.
+let hideSourcesTimer;
+function showResearch(d) {
+  ui.searching = d.status === "searching";
+  if (d.status !== "done") return;
+  const list = $("sources-list");
+  list.replaceChildren();
+  for (const src of d.sources || []) {
+    const li = document.createElement("li");
+    const a = document.createElement("a");
+    a.href = src.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.textContent = src.title;
+    const host = document.createElement("span");
+    host.className = "host";
+    try { host.textContent = src.source || new URL(src.url).hostname.replace(/^www\./, ""); } catch {}
+    a.append(host);
+    li.append(a);
+    list.append(li);
+  }
+  $("sources-label").textContent = d.query ? `Sources: ${d.query}` : "Sources";
+  $("sources").hidden = !(d.sources || []).length;
+  clearTimeout(hideSourcesTimer);
+  hideSourcesTimer = setTimeout(() => ($("sources").hidden = true), 60000);
+}
+
 let link = null;
 let botLineFresh = true;
 let micMeter = null;
@@ -79,6 +107,7 @@ function handleRtvi(msg) {
   const d = msg.data || {};
   switch (msg.type) {
     case "server-message":
+      if (d.type === "jarvis.research") showResearch(d);
       if (d.type === "jarvis.session") {
         if (d.awake !== ui.awake) chime(d.awake);
         ui.awake = d.awake;
@@ -129,7 +158,7 @@ function meterLoop() {
   const audible = now - lastBotSound < 350; // bridge the gaps between words
   if (audible !== ui.botAudible) {
     ui.botAudible = audible;
-    if (audible) ui.thinking = false;
+    if (audible) ui.thinking = ui.searching = false;
     render();
   }
   if (audible) {
@@ -147,7 +176,7 @@ function meterLoop() {
 }
 
 function resetUi() {
-  Object.assign(ui, { connected: false, awake: false, userTalking: false, botTalking: false, botAudible: false, thinking: false });
+  Object.assign(ui, { connected: false, awake: false, userTalking: false, botTalking: false, botAudible: false, searching: false, thinking: false });
   micMeter?.stop();
   botMeter?.stop();
   micMeter = botMeter = null;

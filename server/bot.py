@@ -38,6 +38,7 @@ from pipecat.workers.runner import WorkerRunner
 from config import config
 from persona import GREETING, system_prompt
 from voice_tuning import EchoGuard, TranscriptFilter, use_quick_start
+from research import Researcher
 from voiceid import voice_id, voice_matched
 from wake import GOODBYE_PATTERN, JarvisSession
 
@@ -139,6 +140,7 @@ async def run_bot(transport: SmallWebRTCTransport, runner_args: RunnerArguments)
             make_stt(),
             TranscriptFilter(keep=keep),
             user_aggregator,
+            Researcher(llm_base_url=config.llm_base_url, llm_model=config.llm_model),
             make_llm(),
             make_tts(),
             transport.output(),
