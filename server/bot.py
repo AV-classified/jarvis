@@ -193,4 +193,17 @@ if __name__ == "__main__":
 
     if "-t" not in sys.argv and "--transport" not in sys.argv:
         sys.argv += ["-t", "webrtc"]
+
+    # When serving only this machine, offer WebRTC on 127.0.0.1 alone. The macOS
+    # firewall blocks inbound UDP on the Wi-Fi address for an unapproved Python
+    # (approving it needs an admin), which leaves the browser stuck connecting.
+    host = "localhost"
+    if "--host" in sys.argv[:-1]:
+        host = sys.argv[sys.argv.index("--host") + 1]
+    if host in ("localhost", "127.0.0.1"):
+        import aioice.ice
+
+        aioice.ice.get_host_addresses = lambda use_ipv4, use_ipv6: ["127.0.0.1"]
+        logger.info("WebRTC limited to 127.0.0.1 (local only)")
+
     main()
